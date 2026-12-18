@@ -2,6 +2,7 @@ const XLSX = require('xlsx');
 const JSZip = require('jszip');
 const fs = require('fs');
 const path = require('path');
+const { normalizeImageUrl } = require('./imageUrl');
 
 async function parseExcelFile(filePath) {
   const fileBuffer = fs.readFileSync(filePath);
@@ -63,7 +64,29 @@ async function parseExcelFile(filePath) {
     const branch = getVal('branch', 'dept', 'department');
     const position = getVal('position', 'playing position', 'playing_position', 'role');
     const basePriceStr = getVal('base price', 'base_price', 'price');
-    const imageVal = getVal('image', 'photo', 'profile', 'img', 'picture', 'avatar');
+    const imageVal = getVal(
+      'image',
+      'photo',
+      'photo link',
+      'image link',
+      'photo url',
+      'image url',
+      'picture',
+      'picture link',
+      'profile',
+      'img',
+      'avatar',
+      'drive link'
+    ) || (() => {
+      for (const rowKey of Object.keys(row)) {
+        const lower = rowKey.trim().toLowerCase();
+        if (lower.includes('photo') || lower.includes('image') || lower.includes('picture') || lower.includes('avatar') || lower === 'img') {
+          const v = String(row[rowKey]).trim();
+          if (v) return v;
+        }
+      }
+      return '';
+    })();
 
     if (!name) {
       errors.push(`Row ${index + 2}: Missing player name`);
@@ -83,29 +106,7 @@ async function parseExcelFile(filePath) {
     let finalImage = '/uploads/players/default.png';
 
     if (imageVal) {
-      const trimmed = imageVal.trim();
-      if (trimmed.includes('drive.google.com') || trimmed.includes('docs.google.com')) {
-        let fileId = null;
-        if (trimmed.includes('id=')) {
-          const match = trimmed.match(/id=([a-zA-Z0-9_-]+)/);
-          if (match && match[1]) fileId = match[1];
-        }
-        if (!fileId && trimmed.includes('/d/')) {
-          const match = trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/);
-          if (match && match[1]) fileId = match[1];
-        }
-        if (fileId) {
-          finalImage = `https://lh3.googleusercontent.com/d/${fileId}`;
-        } else {
-          finalImage = trimmed;
-        }
-      } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        finalImage = trimmed;
-      } else if (trimmed.startsWith('/uploads/')) {
-        finalImage = trimmed;
-      } else if (trimmed.includes('.')) {
-        finalImage = `/uploads/players/${path.basename(trimmed)}`;
-      }
+      finalImage = normalizeImageUrl(imageVal);
     } else if (extractedImages[mappedPlayers.length]) {
       // Use the corresponding extracted embedded image from Excel if available
       finalImage = extractedImages[mappedPlayers.length];

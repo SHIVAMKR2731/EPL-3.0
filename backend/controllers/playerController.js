@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { parseExcelFile } = require('../utils/excelImporter');
+const { normalizeImageUrl } = require('../utils/imageUrl');
 const { logAudit } = require('../utils/auditLogger');
 const fs = require('fs');
 
@@ -133,13 +134,15 @@ async function getPlayerById(req, res) {
 // Create Player (Admin)
 async function createPlayer(req, res) {
   try {
-    const { name, contact_number, batch, branch, position, base_price } = req.body;
+    const { name, contact_number, batch, branch, position, base_price, image_url } = req.body;
 
     if (!name || !batch || !branch || !position) {
       return res.status(400).json({ success: false, message: 'Name, batch, branch, and position are required' });
     }
 
-    const imagePath = req.file ? `/uploads/players/${req.file.filename}` : '/uploads/players/default.png';
+    const imagePath = req.file
+      ? `/uploads/players/${req.file.filename}`
+      : normalizeImageUrl(image_url);
 
     const result = await db.execute(
       `INSERT INTO players (name, contact_number, batch, branch, position, base_price, image, status)
@@ -168,14 +171,19 @@ async function updatePlayer(req, res) {
   try {
     const { id } = req.params;
     const playerId = parseInt(id, 10);
-    const { name, contact_number, batch, branch, position, base_price, status, team_id } = req.body;
+    const { name, contact_number, batch, branch, position, base_price, status, team_id, image_url } = req.body;
 
     const existing = await db.get('SELECT * FROM players WHERE id = ?', [playerId]);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Player not found' });
     }
 
-    const imagePath = req.file ? `/uploads/players/${req.file.filename}` : existing.image;
+    let imagePath = existing.image;
+    if (req.file) {
+      imagePath = `/uploads/players/${req.file.filename}`;
+    } else if (image_url !== undefined && String(image_url).trim() !== '') {
+      imagePath = normalizeImageUrl(image_url, existing.image);
+    }
     const assignedTeamId = (team_id !== undefined && team_id !== null && team_id !== '') ? parseInt(team_id, 10) : null;
 
     await db.execute(
@@ -245,14 +253,20 @@ async function importExcel(req, res) {
       });
     }
 
-    // Insert parsed players with duplicate check
+    // Insert parsed players with duplicate check (and backfill missing images on existing records)
     let insertedCount = 0;
     let duplicateCount = 0;
+    let updatedImagesCount = 0;
 
     for (const p of players) {
-      const existing = await db.get('SELECT id FROM players WHERE name = ? AND branch = ? AND batch = ?', [p.name, p.branch, p.batch]);
+      const existing = await db.get('SELECT id, image FROM players WHERE name = ? AND branch = ? AND batch = ?', [p.name, p.branch, p.batch]);
       if (existing) {
-        duplicateCount++;
+        if ((!existing.image || existing.image === '/uploads/players/default.png') && p.image && p.image !== '/uploads/players/default.png') {
+          await db.execute('UPDATE players SET image = ? WHERE id = ?', [p.image, existing.id]);
+          updatedImagesCount++;
+        } else {
+          duplicateCount++;
+        }
         continue;
       }
 
@@ -266,12 +280,13 @@ async function importExcel(req, res) {
       insertedCount++;
     }
 
-    await logAudit(req.admin.username, 'IMPORT_PLAYERS_EXCEL', `Imported ${insertedCount} players from Excel/CSV (${duplicateCount} duplicates skipped)`);
+    await logAudit(req.admin.username, 'IMPORT_PLAYERS_EXCEL', `Imported ${insertedCount} players, updated ${updatedImagesCount} photos (${duplicateCount} duplicates skipped)`);
 
     res.json({
       success: true,
-      message: `Successfully imported ${insertedCount} players. (${duplicateCount} duplicates skipped)`,
+      message: `Imported ${insertedCount} new players, updated ${updatedImagesCount} player photos. (${duplicateCount} duplicates skipped)`,
       insertedCount,
+      updatedImagesCount,
       duplicateCount,
       errors
     });

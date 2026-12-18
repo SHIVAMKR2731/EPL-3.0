@@ -113,3 +113,17 @@ function showToast(message, type = 'info') {
     toast.remove();
   }, 4000);
 }
+
+// Fallback handler for player images (tries Google Drive thumbnail before default avatar)
+function handlePlayerImgError(img) {
+  if (!img) return;
+  const src = img.getAttribute('src') || '';
+  const lh3Match = src.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
+  if (lh3Match && !img.dataset.triedDriveThumb) {
+    img.dataset.triedDriveThumb = '1';
+    img.src = `https://drive.google.com/thumbnail?id=${lh3Match[1]}&sz=w800`;
+    return;
+  }
+  img.onerror = null;
+  img.src = '/uploads/players/default.png';
+}

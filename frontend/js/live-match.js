@@ -162,7 +162,7 @@ function renderFormationPitch(lineups) {
       <div class="formation-row">
         ${a.slice(0, 4).map(p => `
           <div class="pitch-player">
-            <img src="${p.image}" alt="${p.name}">
+            <img src="${p.image}" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <span class="pitch-player-name">${p.name}</span>
           </div>
         `).join('')}
@@ -172,7 +172,7 @@ function renderFormationPitch(lineups) {
       <div class="formation-row" style="margin-top:4rem;">
         ${b.slice(0, 4).map(p => `
           <div class="pitch-player">
-            <img src="${p.image}" alt="${p.name}">
+            <img src="${p.image}" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <span class="pitch-player-name">${p.name}</span>
           </div>
         `).join('')}

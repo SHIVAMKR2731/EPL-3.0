@@ -28,7 +28,7 @@ async function loadPlayersList() {
 
     container.innerHTML = res.players.map(p => `
       <div class="glass-card" style="text-align:center;position:relative;">
-        <img src="${p.image}" loading="lazy" style="width:90px;height:90px;border-radius:50%;margin-bottom:0.75rem;object-fit:cover;" alt="${p.name}" referrerpolicy="no-referrer">
+        <img src="${p.image}" loading="lazy" style="width:90px;height:90px;border-radius:50%;margin-bottom:0.75rem;object-fit:cover;" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
         <h3 style="font-size:1.25rem;margin-bottom:0.25rem;">${p.name}</h3>
         <div style="display:flex;justify-content:center;gap:0.4rem;margin-bottom:0.75rem;">
           <span class="badge badge-position">${p.position}</span>
@@ -60,7 +60,7 @@ async function loadPlayerLeaderboards() {
         <div style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;background:rgba(255,255,255,0.03);border:1px solid var(--border-color);border-radius:var(--radius-md);margin-bottom:0.5rem;">
           <div style="display:flex;align-items:center;gap:0.75rem;">
             <span style="font-weight:900;color:${idx === 0 ? 'var(--gold-accent)' : 'var(--text-muted)'};">${idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : idx + 1))}</span>
-            <img src="${s.image}" style="width:36px;height:36px;border-radius:50%;" alt="${s.player_name}" referrerpolicy="no-referrer">
+            <img src="${s.image}" style="width:36px;height:36px;border-radius:50%;" alt="${s.player_name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <div>
               <div style="font-weight:700;font-size:0.9rem;">${s.player_name}</div>
               <div style="font-size:0.75rem;color:var(--text-muted);">${s.team_name || 'Free Agent'}</div>
@@ -78,7 +78,7 @@ async function loadPlayerLeaderboards() {
         <div style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;background:rgba(255,255,255,0.03);border:1px solid var(--border-color);border-radius:var(--radius-md);margin-bottom:0.5rem;">
           <div style="display:flex;align-items:center;gap:0.75rem;">
             <span style="font-weight:900;color:${idx === 0 ? 'var(--gold-accent)' : 'var(--text-muted)'};">${idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : idx + 1))}</span>
-            <img src="${a.image}" style="width:36px;height:36px;border-radius:50%;" alt="${a.player_name}" referrerpolicy="no-referrer">
+            <img src="${a.image}" style="width:36px;height:36px;border-radius:50%;" alt="${a.player_name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <div>
               <div style="font-weight:700;font-size:0.9rem;">${a.player_name}</div>
               <div style="font-size:0.75rem;color:var(--text-muted);">${a.team_name || 'Free Agent'}</div>

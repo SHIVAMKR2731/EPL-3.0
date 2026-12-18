@@ -85,7 +85,7 @@ function renderPositionSquadGroup(title, players) {
       <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));gap:0.75rem;">
         ${players.map(p => `
           <div style="background:rgba(255,255,255,0.03);border:1px solid var(--border-color);border-radius:var(--radius-sm);padding:0.6rem;display:flex;align-items:center;gap:0.65rem;">
-            <img src="${p.image}" style="width:36px;height:36px;border-radius:50%;" alt="${p.name}">
+            <img src="${p.image}" style="width:36px;height:36px;border-radius:50%;" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <div>
               <div style="font-weight:700;font-size:0.85rem;">${p.name}</div>
               <div style="font-size:0.75rem;color:var(--text-muted);">${p.branch} (${p.batch}) | ${p.final_price || p.base_price} pts</div>

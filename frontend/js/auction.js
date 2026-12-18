@@ -42,7 +42,7 @@ function renderCurrentPlayer(player) {
   container.innerHTML = `
     <div class="player-auction-card">
       <div class="player-img-wrapper">
-        <img src="${player.image}" alt="${player.name}" referrerpolicy="no-referrer">
+        <img src="${player.image}" alt="${player.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
       </div>
       <h2 class="player-name">${player.name}</h2>
       <div class="player-meta-badges">
@@ -155,7 +155,7 @@ function renderSoldPlayers(soldList) {
 
   container.innerHTML = soldList.map(p => `
     <div class="sold-card-mini">
-      <img src="${p.image}" class="mini-img" alt="${p.name}" referrerpolicy="no-referrer">
+      <img src="${p.image}" class="mini-img" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
       <div class="mini-info">
         <div class="mini-name">${p.name}</div>
         <div class="mini-sub">${p.position} | <strong style="color:var(--primary-green);">${p.team_name}</strong> (${p.final_price} pts)</div>
@@ -175,7 +175,7 @@ function renderUnsoldPlayers(unsoldList) {
 
   container.innerHTML = unsoldList.map(p => `
     <div class="unsold-card-mini">
-      <img src="${p.image}" class="mini-img" alt="${p.name}" referrerpolicy="no-referrer">
+      <img src="${p.image}" class="mini-img" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
       <div class="mini-info">
         <div class="mini-name">${p.name}</div>
         <div class="mini-sub">${p.position} | Base: ${p.base_price} pts</div>

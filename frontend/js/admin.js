@@ -144,7 +144,7 @@ async function loadAdminAuctionState() {
       if (current) {
         elCurrentCard.innerHTML = `
           <div style="display:flex;align-items:center;gap:1.5rem;">
-            <img src="${current.image}" style="width:100px;height:100px;border-radius:50%;object-fit:cover;" alt="${current.name}" referrerpolicy="no-referrer">
+            <img src="${current.image}" style="width:100px;height:100px;border-radius:50%;object-fit:cover;" alt="${current.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <div>
               <h2 style="font-size:1.8rem;">${current.name}</h2>
               <p style="color:var(--text-muted);">${current.position} | ${current.branch} (${current.batch})</p>
@@ -163,7 +163,7 @@ async function loadAdminAuctionState() {
       if (next) {
         elNextCard.innerHTML = `
           <div class="next-player-card">
-            <img src="${next.image}" style="width:50px;height:50px;border-radius:50%;" alt="${next.name}" referrerpolicy="no-referrer">
+            <img src="${next.image}" style="width:50px;height:50px;border-radius:50%;" alt="${next.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <div>
               <div class="next-player-tag">🔒 NEXT IN QUEUE (ADMIN PRIVILEGED VIEW)</div>
               <div style="font-weight:700;font-size:1.1rem;">${next.name}</div>
@@ -362,7 +362,7 @@ async function loadAdminPlayers() {
         <td>#${p.id}</td>
         <td>
           <div style="display:flex;align-items:center;gap:0.6rem;">
-            <img src="${p.image}" style="width:32px;height:32px;border-radius:50%;" alt="${p.name}" referrerpolicy="no-referrer">
+            <img src="${p.image}" style="width:32px;height:32px;border-radius:50%;" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
             <span style="font-weight:700;">${p.name}</span>
           </div>
         </td>
@@ -430,6 +430,8 @@ async function openEditPlayerModal(playerId) {
       if (document.getElementById('edit-player-baseprice')) document.getElementById('edit-player-baseprice').value = p.base_price || 20;
       if (document.getElementById('edit-player-status')) document.getElementById('edit-player-status').value = p.status || 'REGISTERED';
       if (document.getElementById('edit-player-team')) document.getElementById('edit-player-team').value = p.team_id || '';
+      if (document.getElementById('edit-player-image-url')) document.getElementById('edit-player-image-url').value = p.image || '';
+      if (document.getElementById('edit-player-image')) document.getElementById('edit-player-image').value = '';
 
       openModal('edit-player-modal');
     }
@@ -469,7 +471,8 @@ async function adminUpdatePlayerSubmit() {
         position: document.getElementById('edit-player-position').value,
         base_price: document.getElementById('edit-player-baseprice').value,
         status: document.getElementById('edit-player-status').value,
-        team_id: document.getElementById('edit-player-team').value
+        team_id: document.getElementById('edit-player-team').value,
+        image_url: document.getElementById('edit-player-image-url') ? document.getElementById('edit-player-image-url').value : ''
       };
       res = await apiRequest(`/api/players/admin/${id}`, 'PUT', data);
     }
