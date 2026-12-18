@@ -102,6 +102,22 @@ async function setupTables() {
         await pool.query(seedSql);
       }
     }
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS match_lineups (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        match_id INT NOT NULL,
+        team_id INT NOT NULL,
+        player_id INT NOT NULL,
+        lineup_role VARCHAR(20) NOT NULL DEFAULT 'STARTER',
+        slot_order INT DEFAULT 1,
+        jersey_number VARCHAR(10) DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_match_player (match_id, player_id),
+        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
+        FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
+        FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+      )
+    `);
   } else if (dbDriver === 'sqlite') {
     // SQLite Tables Creation
     await sqliteDb.runAsync(`
@@ -204,6 +220,20 @@ async function setupTables() {
     `);
 
     await sqliteDb.runAsync(`
+      CREATE TABLE IF NOT EXISTS match_lineups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        match_id INTEGER NOT NULL,
+        team_id INTEGER NOT NULL,
+        player_id INTEGER NOT NULL,
+        lineup_role TEXT NOT NULL DEFAULT 'STARTER',
+        slot_order INTEGER DEFAULT 1,
+        jersey_number TEXT DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(match_id, player_id)
+      );
+    `);
+
+    await sqliteDb.runAsync(`
       CREATE TABLE IF NOT EXISTS points_table (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         team_id INTEGER UNIQUE NOT NULL,
@@ -299,6 +329,7 @@ async function setupTables() {
       'CREATE INDEX IF NOT EXISTS idx_players_position ON players(position)',
       'CREATE INDEX IF NOT EXISTS idx_matches_status ON matches(status)',
       'CREATE INDEX IF NOT EXISTS idx_events_match ON match_events(match_id)',
+      'CREATE INDEX IF NOT EXISTS idx_lineups_match ON match_lineups(match_id)',
       'CREATE INDEX IF NOT EXISTS idx_points_team ON points_table(team_id)',
       'CREATE INDEX IF NOT EXISTS idx_stats_player ON player_statistics(player_id)'
     ];

@@ -45,7 +45,8 @@ async function loadMatchCenter(matchId) {
     const m = res.match;
     renderScoreboard(m);
     renderMatchEvents(res.events, m.team_a_id);
-    renderFormationPitch(res.lineups);
+    renderFormationPitch(res.lineups, m);
+    renderFullLineupLists(res.lineups, m);
 
     serverElapsedSeconds = m.elapsed_seconds || 0;
     isTimerRunning = m.status === 'LIVE';
@@ -146,39 +147,106 @@ function renderMatchEvents(events, teamAId) {
   }).join('');
 }
 
-function renderFormationPitch(lineups) {
+function renderFormationPitch(lineups, match) {
   const pitch = document.getElementById('formation-pitch-container');
   if (!pitch || !lineups) return;
 
-  const a = lineups.team_a || [];
-  const b = lineups.team_b || [];
+  const aPlaying = (lineups.team_a_playing9 && lineups.team_a_playing9.length > 0)
+    ? lineups.team_a_playing9
+    : (lineups.team_a || []).slice(0, 9);
+  const bPlaying = (lineups.team_b_playing9 && lineups.team_b_playing9.length > 0)
+    ? lineups.team_b_playing9
+    : (lineups.team_b || []).slice(0, 9);
+
+  const renderPitchRows = (players) => {
+    if (players.length === 0) {
+      return `<div style="text-align:center;color:rgba(255,255,255,0.6);font-size:0.8rem;padding:0.75rem;">Lineup not set yet</div>`;
+    }
+    const firstRow = players.slice(0, 5);
+    const secondRow = players.slice(5, 9);
+    const renderPlayerChip = (p) => `
+      <div class="pitch-player">
+        <img src="${p.image}" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
+        <span class="pitch-player-name">${p.jersey_number ? '#' + p.jersey_number + ' ' : ''}${p.name}</span>
+      </div>
+    `;
+    return `
+      <div class="formation-row">${firstRow.map(renderPlayerChip).join('')}</div>
+      ${secondRow.length > 0 ? `<div class="formation-row">${secondRow.map(renderPlayerChip).join('')}</div>` : ''}
+    `;
+  };
 
   pitch.innerHTML = `
     <div class="pitch-container">
+      <div style="text-align:center;font-size:0.75rem;font-weight:800;color:var(--cyan-accent);margin-bottom:0.25rem;">
+        ${match ? match.team_a_name : 'TEAM A'} (Playing ${aPlaying.length}/9)
+      </div>
       <div class="pitch-line-center"></div>
       <div class="pitch-circle-center"></div>
 
-      <!-- TEAM A ATTACKING HALF -->
-      <div class="formation-row">
-        ${a.slice(0, 4).map(p => `
-          <div class="pitch-player">
-            <img src="${p.image}" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
-            <span class="pitch-player-name">${p.name}</span>
-          </div>
-        `).join('')}
-      </div>
+      <!-- TEAM A PLAYING 9 -->
+      ${renderPitchRows(aPlaying)}
 
-      <!-- TEAM B ATTACKING HALF -->
-      <div class="formation-row" style="margin-top:4rem;">
-        ${b.slice(0, 4).map(p => `
-          <div class="pitch-player">
-            <img src="${p.image}" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
-            <span class="pitch-player-name">${p.name}</span>
-          </div>
-        `).join('')}
+      <!-- TEAM B PLAYING 9 -->
+      <div style="margin-top:2rem;">
+        ${renderPitchRows(bPlaying)}
+      </div>
+      <div style="text-align:center;font-size:0.75rem;font-weight:800;color:var(--primary-green);margin-top:0.25rem;">
+        ${match ? match.team_b_name : 'TEAM B'} (Playing ${bPlaying.length}/9)
       </div>
     </div>
   `;
+}
+
+function renderFullLineupLists(lineups, match) {
+  const container = document.getElementById('full-lineups-container');
+  if (!container || !lineups || !match) return;
+
+  const renderTeamRosterCard = (teamName, accentColor, playing9, subs, fallbackSquad) => {
+    const activePlaying = playing9.length > 0 ? playing9 : fallbackSquad.slice(0, 9);
+    const activeSubs = subs.length > 0 ? subs : (playing9.length > 0 ? [] : fallbackSquad.slice(9, 13));
+    const isCustom = playing9.length > 0 || subs.length > 0;
+
+    const renderPlayerItem = (p, badgeText) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:0.5rem 0.65rem;background:rgba(255,255,255,0.03);border:1px solid var(--border-color);border-radius:var(--radius-sm);">
+        <div style="display:flex;align-items:center;gap:0.65rem;">
+          <img src="${p.image}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;" alt="${p.name}" referrerpolicy="no-referrer" onerror="handlePlayerImgError(this)">
+          <div>
+            <div style="font-weight:700;font-size:0.88rem;">${p.jersey_number ? '#' + p.jersey_number + ' ' : ''}${p.name}</div>
+            <div style="font-size:0.74rem;color:var(--text-muted);">${p.position}</div>
+          </div>
+        </div>
+        <span class="badge" style="font-size:0.7rem;">${badgeText}</span>
+      </div>
+    `;
+
+    return `
+      <div class="glass-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+          <h3 style="color:${accentColor};font-size:1.15rem;">🛡️ ${teamName}</h3>
+          <span class="badge" style="font-size:0.72rem;">${isCustom ? 'Official Lineup' : 'Squad Preview'}</span>
+        </div>
+
+        <div style="font-size:0.8rem;font-weight:800;color:var(--cyan-accent);margin-bottom:0.5rem;">
+          PLAYING 9 (${activePlaying.length}/9)
+        </div>
+        <div style="display:flex;flex-direction:column;gap:0.4rem;margin-bottom:1rem;">
+          ${activePlaying.length > 0 ? activePlaying.map((p, idx) => renderPlayerItem(p, `#${idx + 1}`)).join('') : '<p style="color:var(--text-muted);font-size:0.85rem;">No players assigned.</p>'}
+        </div>
+
+        <div style="font-size:0.8rem;font-weight:800;color:var(--gold-accent);margin-bottom:0.5rem;">
+          SUBSTITUTES (${activeSubs.length}/4)
+        </div>
+        <div style="display:flex;flex-direction:column;gap:0.4rem;">
+          ${activeSubs.length > 0 ? activeSubs.map((p, idx) => renderPlayerItem(p, `SUB ${idx + 1}`)).join('') : '<p style="color:var(--text-muted);font-size:0.85rem;">No substitutes listed.</p>'}
+        </div>
+      </div>
+    `;
+  };
+
+  container.innerHTML =
+    renderTeamRosterCard(match.team_a_name, 'var(--cyan-accent)', lineups.team_a_playing9 || [], lineups.team_a_substitutes || [], lineups.team_a || []) +
+    renderTeamRosterCard(match.team_b_name, 'var(--primary-green)', lineups.team_b_playing9 || [], lineups.team_b_substitutes || [], lineups.team_b || []);
 }
 
 function setupMatchSocket(matchId) {
@@ -196,6 +264,32 @@ function setupMatchSocket(matchId) {
       if (elB) elB.textContent = data.team_b_score;
 
       loadMatchCenter(matchId);
+    }
+  });
+
+  socket.on('match_event_undone', (data) => {
+    if (String(data.match_id) === String(matchId)) {
+      showToast('↩️ Match event undone by scorer', 'info');
+      const elA = document.getElementById('score-team-a');
+      const elB = document.getElementById('score-team-b');
+      if (elA) elA.textContent = data.team_a_score;
+      if (elB) elB.textContent = data.team_b_score;
+
+      loadMatchCenter(matchId);
+    }
+  });
+
+  socket.on('match_lineup_updated', (data) => {
+    if (String(data.match_id) === String(matchId)) {
+      showToast('📋 Team lineups updated!', 'info');
+      loadMatchCenter(matchId);
+    }
+  });
+
+  socket.on('match_deleted', (data) => {
+    if (String(data.match_id) === String(matchId)) {
+      showToast('This match was removed by admin', 'warning');
+      setTimeout(() => { window.location.href = '/matches.html'; }, 1000);
     }
   });
 

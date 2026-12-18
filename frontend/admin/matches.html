@@ -66,15 +66,28 @@
 
   </div>
 
-  <!-- CREATE MATCH MODAL -->
+  <!-- CREATE / EDIT MATCH MODAL -->
   <div class="modal-overlay" id="create-match-modal">
     <div class="modal-box">
       <div class="modal-header">
-        <h3>SCHEDULE NEW MATCH</h3>
+        <h3 id="match-modal-title">SCHEDULE NEW MATCH</h3>
         <button class="close-modal" onclick="closeModal('create-match-modal')">&times;</button>
       </div>
 
       <form id="admin-create-match-form" onsubmit="adminCreateMatchSubmit(event)">
+        <input type="hidden" id="match-edit-id">
+
+        <div style="display:grid;grid-template-columns:120px 1fr;gap:1rem;">
+          <div class="form-group">
+            <label>Match #</label>
+            <input type="number" id="match-number-input" class="form-control" min="1" placeholder="Auto">
+          </div>
+          <div class="form-group">
+            <label>Match Title / Stage</label>
+            <input type="text" id="match-name-input" class="form-control" placeholder="e.g. Group Stage - Match 1">
+          </div>
+        </div>
+
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
           <div class="form-group">
             <label>Team A</label>
@@ -92,19 +105,19 @@
             <input type="date" id="match-date-input" class="form-control" required>
           </div>
           <div class="form-group">
-            <label>Time</label>
-            <input type="text" id="match-time-input" class="form-control" placeholder="05:30 PM" required>
+            <label>Kickoff Time</label>
+            <input type="time" id="match-time-input" class="form-control" value="17:00" required>
           </div>
         </div>
 
         <div class="form-group">
           <label>Venue</label>
-          <input type="text" id="match-venue-input" class="form-control" value="Main Football Ground" required>
+          <input type="text" id="match-venue-input" class="form-control" value="College Main Ground" required>
         </div>
 
         <div style="margin-top:1.5rem;display:flex;justify-content:flex-end;gap:0.75rem;">
           <button type="button" class="btn btn-outline" onclick="closeModal('create-match-modal')">Cancel</button>
-          <button type="submit" class="btn btn-primary">Schedule Match 📅</button>
+          <button type="submit" id="match-modal-submit-btn" class="btn btn-primary">Schedule Match 📅</button>
         </div>
       </form>
     </div>
@@ -115,14 +128,7 @@
   <script src="/js/admin.js"></script>
   <script>
     async function openCreateMatchModal() {
-      const res = await apiRequest('/api/teams');
-      if (res.success && res.teams) {
-        const selA = document.getElementById('match-team-a-select');
-        const selB = document.getElementById('match-team-b-select');
-        selA.innerHTML = res.teams.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
-        selB.innerHTML = res.teams.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
-        if (res.teams.length > 1) selB.selectedIndex = 1;
-      }
+      await prepareMatchModal();
       openModal('create-match-modal');
     }
   </script>

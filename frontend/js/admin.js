@@ -619,6 +619,8 @@ async function adminDeleteTeam(id) {
 // -------------------------------------------------------------------
 // ADMIN MATCH SCHEDULER & LIVE SCORING CONTROL
 // -------------------------------------------------------------------
+let adminMatchesCache = [];
+
 async function loadAdminMatches() {
   const tbody = document.getElementById('admin-matches-tbody');
   if (!tbody) return;
@@ -626,38 +628,108 @@ async function loadAdminMatches() {
   try {
     const res = await apiRequest('/api/matches');
     if (!res.success || !res.matches) return;
+    adminMatchesCache = res.matches;
+
+    if (res.matches.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:2rem;">No matches scheduled yet. Click "+ Schedule New Match" to create one.</td></tr>`;
+      return;
+    }
 
     tbody.innerHTML = res.matches.map(m => `
       <tr>
-        <td>Match #${m.match_number}</td>
-        <td><strong style="color:var(--cyan-accent);">${m.team_a_name}</strong> vs <strong style="color:var(--primary-green);">${m.team_b_name}</strong></td>
+        <td>
+          <div style="font-weight:700;">Match #${m.match_number}</div>
+          <div style="font-size:0.75rem;color:var(--text-muted);">${m.match_name || ''}</div>
+        </td>
+        <td>
+          <strong style="color:var(--cyan-accent);">${m.team_a_name}</strong>
+          <span style="margin:0 0.35rem;color:var(--text-muted);">${m.status === 'UPCOMING' ? 'vs' : `${m.team_a_score} - ${m.team_b_score}`}</span>
+          <strong style="color:var(--primary-green);">${m.team_b_name}</strong>
+        </td>
         <td>${m.date} (${m.time})</td>
         <td>${m.venue}</td>
         <td><span class="badge">${m.status}</span></td>
-        <td>
+        <td style="display:flex;flex-wrap:wrap;gap:0.4rem;">
           <a href="/admin/scoring.html?id=${m.id}" class="btn btn-primary btn-sm">Score & Controls ⚽</a>
+          <a href="/admin/scoring.html?id=${m.id}&lineup=1" class="btn btn-outline btn-sm">Lineups (9+4)</a>
+          <button class="btn btn-outline btn-sm" onclick="openEditMatchModal(${m.id})">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="adminDeleteMatch(${m.id})">Delete</button>
         </td>
       </tr>
     `).join('');
   } catch (err) { }
 }
 
+async function prepareMatchModal(matchObj = null) {
+  const [teamsRes, settingsRes] = await Promise.all([
+    apiRequest('/api/teams'),
+    apiRequest('/api/settings').catch(() => null)
+  ]);
+
+  const selA = document.getElementById('match-team-a-select');
+  const selB = document.getElementById('match-team-b-select');
+  if (teamsRes.success && teamsRes.teams && selA && selB) {
+    const opts = teamsRes.teams.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+    selA.innerHTML = opts;
+    selB.innerHTML = opts;
+    if (teamsRes.teams.length > 1 && !matchObj) selB.selectedIndex = 1;
+  }
+
+  const defaultVenue = (settingsRes && settingsRes.success && settingsRes.settings && settingsRes.settings.venue)
+    ? settingsRes.settings.venue
+    : 'College Main Ground';
+
+  document.getElementById('match-edit-id').value = matchObj ? matchObj.id : '';
+  document.getElementById('match-modal-title').textContent = matchObj ? `EDIT MATCH #${matchObj.match_number}` : 'SCHEDULE NEW MATCH';
+  document.getElementById('match-modal-submit-btn').textContent = matchObj ? 'Save Match Changes 💾' : 'Schedule Match 📅';
+
+  const maxNum = adminMatchesCache.reduce((acc, m) => Math.max(acc, Number(m.match_number) || 0), 0);
+  document.getElementById('match-number-input').value = matchObj ? matchObj.match_number : (maxNum + 1);
+  document.getElementById('match-name-input').value = matchObj ? (matchObj.match_name || '') : `Match #${maxNum + 1}`;
+  if (matchObj) {
+    selA.value = matchObj.team_a_id;
+    selB.value = matchObj.team_b_id;
+    document.getElementById('match-date-input').value = matchObj.date || '';
+    document.getElementById('match-time-input').value = matchObj.time || '17:00';
+    document.getElementById('match-venue-input').value = matchObj.venue || defaultVenue;
+  } else {
+    document.getElementById('match-date-input').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('match-time-input').value = '17:00';
+    document.getElementById('match-venue-input').value = defaultVenue;
+  }
+}
+
+async function openEditMatchModal(matchId) {
+  const matchObj = adminMatchesCache.find(m => Number(m.id) === Number(matchId));
+  await prepareMatchModal(matchObj || null);
+  openModal('create-match-modal');
+}
+
 async function adminCreateMatchSubmit(e) {
   e.preventDefault();
+  const editId = document.getElementById('match-edit-id') ? document.getElementById('match-edit-id').value : '';
   const teamA = document.getElementById('match-team-a-select').value;
   const teamB = document.getElementById('match-team-b-select').value;
-  const date = document.getElementById('match-date-input').value;
-  const time = document.getElementById('match-time-input').value;
-  const venue = document.getElementById('match-venue-input').value;
+
+  if (teamA === teamB) {
+    showToast('Team A and Team B must be different teams', 'error');
+    return;
+  }
+
+  const payload = {
+    match_number: document.getElementById('match-number-input').value,
+    match_name: document.getElementById('match-name-input').value,
+    team_a_id: teamA,
+    team_b_id: teamB,
+    date: document.getElementById('match-date-input').value,
+    time: document.getElementById('match-time-input').value,
+    venue: document.getElementById('match-venue-input').value
+  };
 
   try {
-    const res = await apiRequest('/api/matches/admin/create', 'POST', {
-      team_a_id: teamA,
-      team_b_id: teamB,
-      date,
-      time,
-      venue
-    });
+    const endpoint = editId ? `/api/matches/admin/${editId}` : '/api/matches/admin/create';
+    const method = editId ? 'PUT' : 'POST';
+    const res = await apiRequest(endpoint, method, payload);
 
     if (res.success) {
       showToast(res.message, 'success');
@@ -667,10 +739,23 @@ async function adminCreateMatchSubmit(e) {
   } catch (err) { }
 }
 
+async function adminDeleteMatch(id) {
+  if (!confirm('Delete this match? Any match events and standings from this match will also be reverted.')) return;
+  try {
+    const res = await apiRequest(`/api/matches/admin/${id}`, 'DELETE');
+    if (res.success) {
+      showToast(res.message, 'info');
+      loadAdminMatches();
+    }
+  } catch (err) { }
+}
+
 // -------------------------------------------------------------------
-// LIVE SCORING PANEL LOGIC
+// LIVE SCORING PANEL, LINEUPS (9+4 SUBS) & UNDO LOGIC
 // -------------------------------------------------------------------
 let currentScoringMatchId = null;
+let currentScoringMatchData = null;
+let openedLineupFromQuery = false;
 
 async function loadAdminScoringPanel() {
   const urlParams = new URLSearchParams(window.location.search);
@@ -682,20 +767,292 @@ async function loadAdminScoringPanel() {
     const res = await apiRequest(`/api/matches/${currentScoringMatchId}`);
     if (!res.success) return;
 
+    currentScoringMatchData = res;
     const m = res.match;
+
+    const elMeta = document.getElementById('scoring-match-meta');
+    if (elMeta) elMeta.textContent = `${m.match_name || 'Match #' + m.match_number} | 📅 ${m.date} (${m.time}) | 📍 ${m.venue}`;
     document.getElementById('scoring-match-title').textContent = `${m.team_a_name} vs ${m.team_b_name}`;
     document.getElementById('scoring-match-score').textContent = `${m.team_a_score} - ${m.team_b_score}`;
 
-    // Populate Goal Scorer Player Dropdown
-    const elPlayerSelect = document.getElementById('goal-scorer-select');
-    const elAssistSelect = document.getElementById('goal-assist-select');
+    const elStatus = document.getElementById('scoring-match-status-badge');
+    if (elStatus) elStatus.innerHTML = `<span class="badge">${m.status}</span>`;
 
-    const allPlayers = [...(res.lineups.team_a || []), ...(res.lineups.team_b || [])];
-    if (elPlayerSelect) {
-      elPlayerSelect.innerHTML = allPlayers.map(p => `<option value="${p.id}">${p.name} (${p.position})</option>`).join('');
+    const undoBtn = document.getElementById('undo-last-event-btn');
+    if (undoBtn) undoBtn.disabled = !res.events || res.events.length === 0;
+
+    renderAdminLineupsSummary(res);
+    renderAdminEventsLog(res);
+
+    if (!openedLineupFromQuery && urlParams.get('lineup') === '1') {
+      openedLineupFromQuery = true;
+      openLineupModal();
     }
-    if (elAssistSelect) {
-      elAssistSelect.innerHTML = `<option value="">-- No Assist --</option>` + allPlayers.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  } catch (err) { }
+}
+
+function getOrderedTeamPlayersForScoring(teamId) {
+  if (!currentScoringMatchData) return [];
+  const m = currentScoringMatchData.match;
+  const lu = currentScoringMatchData.lineups || {};
+  const isTeamA = Number(teamId) === Number(m.team_a_id);
+  const fullSquad = isTeamA ? (lu.team_a || []) : (lu.team_b || []);
+  const playing9 = isTeamA ? (lu.team_a_playing9 || []) : (lu.team_b_playing9 || []);
+  const subs = isTeamA ? (lu.team_a_substitutes || []) : (lu.team_b_substitutes || []);
+
+  const p9Ids = new Set(playing9.map(p => Number(p.id)));
+  const subIds = new Set(subs.map(p => Number(p.id)));
+
+  const rest = fullSquad.filter(p => !p9Ids.has(Number(p.id)) && !subIds.has(Number(p.id)));
+  return [
+    ...playing9.map(p => ({ ...p, tag: 'Playing 9' })),
+    ...subs.map(p => ({ ...p, tag: 'Sub' })),
+    ...rest.map(p => ({ ...p, tag: 'Squad' }))
+  ];
+}
+
+function populateTeamScopedPlayerSelects(kind) {
+  if (!currentScoringMatchData) return;
+
+  if (kind === 'goal') {
+    const teamId = document.getElementById('goal-team-select').value;
+    const players = getOrderedTeamPlayersForScoring(teamId);
+    const opts = players.map(p => `<option value="${p.id}">[${p.tag}] ${p.name} (${p.position})</option>`).join('');
+    document.getElementById('goal-scorer-select').innerHTML = opts;
+    document.getElementById('goal-assist-select').innerHTML = `<option value="">-- No Assist --</option>${opts}`;
+  } else if (kind === 'card') {
+    const teamId = document.getElementById('card-team-select').value;
+    const players = getOrderedTeamPlayersForScoring(teamId);
+    document.getElementById('card-player-select').innerHTML = players
+      .map(p => `<option value="${p.id}">[${p.tag}] ${p.name} (${p.position})</option>`).join('');
+  } else if (kind === 'sub') {
+    const teamId = document.getElementById('sub-team-select').value;
+    const players = getOrderedTeamPlayersForScoring(teamId);
+    const subsFirst = [...players.filter(p => p.tag === 'Sub'), ...players.filter(p => p.tag !== 'Sub')];
+    const startersFirst = [...players.filter(p => p.tag === 'Playing 9'), ...players.filter(p => p.tag !== 'Playing 9')];
+    document.getElementById('sub-in-select').innerHTML = subsFirst
+      .map(p => `<option value="${p.id}">[${p.tag}] ${p.name} (${p.position})</option>`).join('');
+    document.getElementById('sub-out-select').innerHTML = startersFirst
+      .map(p => `<option value="${p.id}">[${p.tag}] ${p.name} (${p.position})</option>`).join('');
+  }
+}
+
+function populateMatchTeamSelect(selectId) {
+  if (!currentScoringMatchData) return;
+  const m = currentScoringMatchData.match;
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  sel.innerHTML = `
+    <option value="${m.team_a_id}">${m.team_a_name}</option>
+    <option value="${m.team_b_id}">${m.team_b_name}</option>
+  `;
+}
+
+async function openRecordGoalModal() {
+  if (!currentScoringMatchId) return;
+  if (!currentScoringMatchData) await loadAdminScoringPanel();
+  populateMatchTeamSelect('goal-team-select');
+  populateTeamScopedPlayerSelects('goal');
+  openModal('record-goal-modal');
+}
+
+async function openRecordCardModal() {
+  if (!currentScoringMatchId) return;
+  if (!currentScoringMatchData) await loadAdminScoringPanel();
+  populateMatchTeamSelect('card-team-select');
+  populateTeamScopedPlayerSelects('card');
+  openModal('record-card-modal');
+}
+
+async function openRecordSubModal() {
+  if (!currentScoringMatchId) return;
+  if (!currentScoringMatchData) await loadAdminScoringPanel();
+  populateMatchTeamSelect('sub-team-select');
+  populateTeamScopedPlayerSelects('sub');
+  openModal('record-sub-modal');
+}
+
+function renderAdminLineupsSummary(res) {
+  const container = document.getElementById('admin-scoring-lineups-summary');
+  if (!container) return;
+  const m = res.match;
+  const lu = res.lineups || {};
+
+  const renderTeamBlock = (teamName, p9, subs) => `
+    <div style="background:rgba(255,255,255,0.03);border:1px solid var(--border-color);border-radius:var(--radius-md);padding:0.85rem;margin-bottom:0.85rem;">
+      <div style="font-weight:800;color:var(--gold-accent);margin-bottom:0.5rem;">${teamName}</div>
+      <div style="font-size:0.8rem;color:var(--cyan-accent);font-weight:700;margin-bottom:0.3rem;">Playing 9 (${p9.length}/9)</div>
+      <div style="font-size:0.82rem;color:var(--text-main);margin-bottom:0.6rem;">
+        ${p9.length > 0 ? p9.map((p, i) => `${i + 1}. ${p.jersey_number ? '#' + p.jersey_number + ' ' : ''}${p.name} (${p.position})`).join(' · ') : '<span style="color:var(--text-muted);">Not configured yet</span>'}
+      </div>
+      <div style="font-size:0.8rem;color:var(--primary-green);font-weight:700;margin-bottom:0.3rem;">Substitutes (${subs.length}/4)</div>
+      <div style="font-size:0.82rem;color:var(--text-muted);">
+        ${subs.length > 0 ? subs.map((p, i) => `S${i + 1}. ${p.jersey_number ? '#' + p.jersey_number + ' ' : ''}${p.name} (${p.position})`).join(' · ') : 'None selected'}
+      </div>
+    </div>
+  `;
+
+  container.innerHTML =
+    renderTeamBlock(m.team_a_name, lu.team_a_playing9 || [], lu.team_a_substitutes || []) +
+    renderTeamBlock(m.team_b_name, lu.team_b_playing9 || [], lu.team_b_substitutes || []);
+}
+
+function renderAdminEventsLog(res) {
+  const container = document.getElementById('admin-scoring-events-log');
+  if (!container) return;
+  const events = res.events || [];
+
+  if (events.length === 0) {
+    container.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:1rem;">No match events recorded yet.</p>`;
+    return;
+  }
+
+  container.innerHTML = [...events].reverse().map(ev => {
+    let icon = '⚽';
+    if (ev.event_type === 'YELLOW_CARD') icon = '🟨';
+    else if (ev.event_type === 'RED_CARD') icon = '🟥';
+    else if (ev.event_type === 'SUBSTITUTION') icon = '🔄';
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.65rem 0.75rem;background:rgba(255,255,255,0.03);border:1px solid var(--border-color);border-radius:var(--radius-sm);margin-bottom:0.5rem;">
+        <div style="display:flex;align-items:center;gap:0.6rem;">
+          <span style="font-weight:800;color:var(--cyan-accent);min-width:32px;">${ev.minute}'</span>
+          <span>${icon}</span>
+          <div>
+            <div style="font-weight:700;font-size:0.88rem;">${ev.player_name} <span style="color:var(--text-muted);font-weight:normal;">(${ev.team_name})</span></div>
+            <div style="font-size:0.75rem;color:var(--text-muted);">
+              ${ev.event_type.replace('_', ' ')}${ev.assist_player_name ? ` · Assist/Out: ${ev.assist_player_name}` : ''}${ev.details ? ` · ${ev.details}` : ''}
+            </div>
+          </div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="adminUndoMatchEvent(${ev.id})" style="border-color:var(--crimson-accent);color:var(--crimson-accent);padding:0.25rem 0.55rem;font-size:0.75rem;">↩️ Undo</button>
+      </div>
+    `;
+  }).join('');
+}
+
+async function openLineupModal() {
+  if (!currentScoringMatchId) return;
+  if (!currentScoringMatchData) await loadAdminScoringPanel();
+  if (!currentScoringMatchData) return;
+
+  const m = currentScoringMatchData.match;
+  const lu = currentScoringMatchData.lineups || {};
+  const container = document.getElementById('lineup-editor-container');
+  if (!container) return;
+
+  const renderSide = (side, teamName, squad, playing9, subs) => {
+    const p9Map = new Map(playing9.map(p => [Number(p.id), p]));
+    const subMap = new Map(subs.map(p => [Number(p.id), p]));
+
+    return `
+      <div class="glass-card" style="padding:1rem;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;flex-wrap:wrap;gap:0.5rem;">
+          <div>
+            <h4 style="font-size:1.1rem;color:var(--gold-accent);">${teamName}</h4>
+            <div id="lineup-counter-${side}" style="font-size:0.8rem;color:var(--text-muted);"></div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="autoFillTeamLineup('${side}')">Auto-Fill 9 + 4</button>
+        </div>
+
+        <div style="max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:0.45rem;">
+          ${squad.length === 0 ? '<p style="color:var(--text-muted);font-size:0.85rem;">No players assigned to this team yet.</p>' : squad.map(p => {
+            const p9Item = p9Map.get(Number(p.id));
+            const subItem = subMap.get(Number(p.id));
+            const roleVal = p9Item ? 'STARTER' : (subItem ? 'SUBSTITUTE' : 'NONE');
+            const jerseyVal = (p9Item && p9Item.jersey_number) || (subItem && subItem.jersey_number) || '';
+            return `
+              <div style="display:grid;grid-template-columns:1fr 130px 65px;gap:0.5rem;align-items:center;padding:0.4rem 0.5rem;background:rgba(255,255,255,0.03);border:1px solid var(--border-color);border-radius:var(--radius-sm);">
+                <div>
+                  <div style="font-weight:700;font-size:0.85rem;">${p.name}</div>
+                  <div style="font-size:0.72rem;color:var(--text-muted);">${p.position}</div>
+                </div>
+                <select class="form-control lineup-role-select" data-side="${side}" data-player-id="${p.id}" onchange="onLineupRoleChange('${side}', this)" style="padding:0.35rem;font-size:0.8rem;">
+                  <option value="NONE" ${roleVal === 'NONE' ? 'selected' : ''}>Not Playing</option>
+                  <option value="STARTER" ${roleVal === 'STARTER' ? 'selected' : ''}>Playing 9</option>
+                  <option value="SUBSTITUTE" ${roleVal === 'SUBSTITUTE' ? 'selected' : ''}>Sub (4)</option>
+                </select>
+                <input type="text" class="form-control lineup-jersey-input" data-side="${side}" data-player-id="${p.id}" value="${jerseyVal}" placeholder="#" title="Jersey No." style="padding:0.35rem;font-size:0.8rem;text-align:center;">
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  };
+
+  container.innerHTML =
+    renderSide('team_a', m.team_a_name, lu.team_a || [], lu.team_a_playing9 || [], lu.team_a_substitutes || []) +
+    renderSide('team_b', m.team_b_name, lu.team_b || [], lu.team_b_playing9 || [], lu.team_b_substitutes || []);
+
+  updateLineupCounters('team_a');
+  updateLineupCounters('team_b');
+  openModal('lineup-modal');
+}
+
+function updateLineupCounters(side) {
+  const selects = Array.from(document.querySelectorAll(`.lineup-role-select[data-side="${side}"]`));
+  const starters = selects.filter(s => s.value === 'STARTER').length;
+  const subs = selects.filter(s => s.value === 'SUBSTITUTE').length;
+  const el = document.getElementById(`lineup-counter-${side}`);
+  if (el) {
+    el.innerHTML = `Playing 9: <strong style="color:${starters === 9 ? 'var(--primary-green)' : 'var(--cyan-accent)'};">${starters}/9</strong> | Substitutes: <strong style="color:${subs === 4 ? 'var(--primary-green)' : 'var(--gold-accent)'};">${subs}/4</strong>`;
+  }
+}
+
+function onLineupRoleChange(side, selectEl) {
+  const selects = Array.from(document.querySelectorAll(`.lineup-role-select[data-side="${side}"]`));
+  const starters = selects.filter(s => s.value === 'STARTER').length;
+  const subs = selects.filter(s => s.value === 'SUBSTITUTE').length;
+
+  if (selectEl.value === 'STARTER' && starters > 9) {
+    selectEl.value = 'NONE';
+    showToast('Maximum 9 Playing players allowed per team!', 'warning');
+  } else if (selectEl.value === 'SUBSTITUTE' && subs > 4) {
+    selectEl.value = 'NONE';
+    showToast('Maximum 4 Substitute players allowed per team!', 'warning');
+  }
+  updateLineupCounters(side);
+}
+
+function autoFillTeamLineup(side) {
+  const selects = Array.from(document.querySelectorAll(`.lineup-role-select[data-side="${side}"]`));
+  selects.forEach((sel, idx) => {
+    if (idx < 9) sel.value = 'STARTER';
+    else if (idx < 13) sel.value = 'SUBSTITUTE';
+    else sel.value = 'NONE';
+  });
+  updateLineupCounters(side);
+}
+
+async function adminSaveLineupSubmit() {
+  if (!currentScoringMatchId) return;
+
+  const collectSide = (side) => {
+    const selects = Array.from(document.querySelectorAll(`.lineup-role-select[data-side="${side}"]`));
+    const starters = [];
+    const substitutes = [];
+
+    selects.forEach(sel => {
+      const playerId = Number(sel.dataset.playerId);
+      const jerseyInput = document.querySelector(`.lineup-jersey-input[data-side="${side}"][data-player-id="${playerId}"]`);
+      const jersey = jerseyInput ? jerseyInput.value.trim() : '';
+      if (sel.value === 'STARTER') starters.push({ player_id: playerId, jersey_number: jersey });
+      else if (sel.value === 'SUBSTITUTE') substitutes.push({ player_id: playerId, jersey_number: jersey });
+    });
+
+    return { starters, substitutes };
+  };
+
+  try {
+    const res = await apiRequest(`/api/matches/admin/${currentScoringMatchId}/lineup`, 'PUT', {
+      team_a: collectSide('team_a'),
+      team_b: collectSide('team_b')
+    });
+    if (res.success) {
+      showToast(res.message, 'success');
+      closeModal('lineup-modal');
+      await loadAdminScoringPanel();
     }
   } catch (err) { }
 }
@@ -730,6 +1087,71 @@ async function adminRecordGoalSubmit() {
       showToast(res.message, 'success');
       loadAdminScoringPanel();
       closeModal('record-goal-modal');
+    }
+  } catch (err) { }
+}
+
+async function adminRecordCardSubmit() {
+  const type = document.getElementById('card-type-select').value;
+  const teamId = document.getElementById('card-team-select').value;
+  const playerId = document.getElementById('card-player-select').value;
+  const minute = document.getElementById('card-minute-input').value;
+
+  try {
+    const res = await apiRequest(`/api/matches/admin/${currentScoringMatchId}/event`, 'POST', {
+      team_id: teamId,
+      player_id: playerId,
+      event_type: type,
+      minute: minute || 1
+    });
+    if (res.success) {
+      showToast('Card event recorded successfully', 'warning');
+      loadAdminScoringPanel();
+      closeModal('record-card-modal');
+    }
+  } catch (err) { }
+}
+
+async function adminRecordSubSubmit() {
+  const teamId = document.getElementById('sub-team-select').value;
+  const playerInId = document.getElementById('sub-in-select').value;
+  const playerOutId = document.getElementById('sub-out-select').value;
+  const minute = document.getElementById('sub-minute-input').value;
+
+  if (playerInId === playerOutId) {
+    showToast('Player In and Player Out must be different players', 'error');
+    return;
+  }
+
+  try {
+    const res = await apiRequest(`/api/matches/admin/${currentScoringMatchId}/event`, 'POST', {
+      team_id: teamId,
+      player_id: playerInId,
+      assist_player_id: playerOutId,
+      event_type: 'SUBSTITUTION',
+      minute: minute || 1
+    });
+    if (res.success) {
+      showToast('Substitution recorded successfully', 'info');
+      loadAdminScoringPanel();
+      closeModal('record-sub-modal');
+    }
+  } catch (err) { }
+}
+
+async function adminUndoMatchEvent(eventId = null) {
+  if (!currentScoringMatchId) return;
+  const confirmMsg = eventId
+    ? 'Undo this match event and revert score/player stats?'
+    : 'Undo the last recorded match event and revert score/player stats?';
+  if (!confirm(confirmMsg)) return;
+
+  try {
+    const payload = eventId ? { event_id: eventId } : {};
+    const res = await apiRequest(`/api/matches/admin/${currentScoringMatchId}/undo`, 'POST', payload);
+    if (res.success) {
+      showToast(res.message, 'info');
+      loadAdminScoringPanel();
     }
   } catch (err) { }
 }

@@ -95,6 +95,21 @@ CREATE TABLE IF NOT EXISTS match_events (
   FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS match_lineups (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  match_id INT NOT NULL,
+  team_id INT NOT NULL,
+  player_id INT NOT NULL,
+  lineup_role VARCHAR(20) NOT NULL DEFAULT 'STARTER', -- STARTER (Playing 9) or SUBSTITUTE (4 Subs)
+  slot_order INT DEFAULT 1,
+  jersey_number VARCHAR(10) DEFAULT '',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_match_player (match_id, player_id),
+  FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
+  FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
+  FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS points_table (
   id INT AUTO_INCREMENT PRIMARY KEY,
   team_id INT UNIQUE NOT NULL,
