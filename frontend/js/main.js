@@ -26,10 +26,14 @@ async function loadHomeWidgets() {
     const elTotalPlayers = document.getElementById('metric-total-players');
     const elSoldPlayers = document.getElementById('metric-sold-players');
     const elTotalTeams = document.getElementById('metric-total-teams');
+    const elTeamBudget = document.getElementById('metric-team-budget');
 
     if (elTotalPlayers) elTotalPlayers.textContent = res.summary.total_players;
     if (elSoldPlayers) elSoldPlayers.textContent = res.summary.sold_players;
     if (elTotalTeams) elTotalTeams.textContent = res.summary.total_teams;
+    if (elTeamBudget && res.summary.default_team_budget) {
+      elTeamBudget.textContent = `${Number(res.summary.default_team_budget).toLocaleString()} pts`;
+    }
 
     // Live Indicator Badge in Navbar
     const navLiveBadge = document.getElementById('nav-live-badge');

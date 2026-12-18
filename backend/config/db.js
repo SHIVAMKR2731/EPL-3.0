@@ -122,8 +122,8 @@ async function setupTables() {
         logo TEXT DEFAULT '/uploads/teams/default.png',
         captain_name TEXT DEFAULT '',
         owner_name TEXT DEFAULT '',
-        initial_budget INTEGER DEFAULT 10000,
-        remaining_budget INTEGER DEFAULT 10000,
+        initial_budget INTEGER DEFAULT 2000,
+        remaining_budget INTEGER DEFAULT 2000,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
     `);
@@ -265,7 +265,7 @@ async function setupTables() {
         ('tournament_name', 'EPL 3.0 College Football League'),
         ('tournament_dates', 'August 10 - August 25, 2026'),
         ('default_base_price', '20'),
-        ('default_team_budget', '10000'),
+        ('default_team_budget', '2000'),
         ('win_points', '3'),
         ('draw_points', '1'),
         ('loss_points', '0'),
@@ -275,14 +275,20 @@ async function setupTables() {
       `);
     }
 
-    // Ensure default base price is updated to 20 in database
+    // Ensure default base price (20) and team budget cap (2000) are updated in database
     try {
       if (dbDriver === 'sqlite') {
         await sqliteDb.runAsync(`UPDATE tournament_settings SET value_data = '20' WHERE key_name = 'default_base_price' AND value_data = '500'`);
         await sqliteDb.runAsync(`UPDATE players SET base_price = 20 WHERE base_price = 500`);
+        await sqliteDb.runAsync(`UPDATE auctions SET current_bid = 20 WHERE id = 1 AND current_bid = 500 AND current_team_id IS NULL`);
+        await sqliteDb.runAsync(`UPDATE tournament_settings SET value_data = '2000' WHERE key_name = 'default_team_budget' AND value_data = '10000'`);
+        await sqliteDb.runAsync(`UPDATE teams SET initial_budget = 2000, remaining_budget = CASE WHEN remaining_budget = 10000 THEN 2000 ELSE remaining_budget END WHERE initial_budget = 10000`);
       } else if (dbDriver === 'mysql' && pool) {
         await pool.query(`UPDATE tournament_settings SET value_data = '20' WHERE key_name = 'default_base_price' AND value_data = '500'`);
         await pool.query(`UPDATE players SET base_price = 20 WHERE base_price = 500`);
+        await pool.query(`UPDATE auctions SET current_bid = 20 WHERE id = 1 AND current_bid = 500 AND current_team_id IS NULL`);
+        await pool.query(`UPDATE tournament_settings SET value_data = '2000' WHERE key_name = 'default_team_budget' AND value_data = '10000'`);
+        await pool.query(`UPDATE teams SET initial_budget = 2000, remaining_budget = CASE WHEN remaining_budget = 10000 THEN 2000 ELSE remaining_budget END WHERE initial_budget = 10000`);
       }
     } catch (e) {}
 

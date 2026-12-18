@@ -131,6 +131,12 @@ async function getPlayerById(req, res) {
   }
 }
 
+async function getNumericSetting(keyName, fallbackValue) {
+  const row = await db.get('SELECT value_data FROM tournament_settings WHERE key_name = ?', [keyName]);
+  const parsed = row ? parseInt(row.value_data, 10) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackValue;
+}
+
 // Create Player (Admin)
 async function createPlayer(req, res) {
   try {
@@ -140,6 +146,10 @@ async function createPlayer(req, res) {
       return res.status(400).json({ success: false, message: 'Name, batch, branch, and position are required' });
     }
 
+    const defaultBasePrice = await getNumericSetting('default_base_price', 20);
+    const parsedBasePrice = parseInt(base_price, 10);
+    const finalBasePrice = Number.isFinite(parsedBasePrice) && parsedBasePrice > 0 ? parsedBasePrice : defaultBasePrice;
+
     const imagePath = req.file
       ? `/uploads/players/${req.file.filename}`
       : normalizeImageUrl(image_url);
@@ -147,7 +157,7 @@ async function createPlayer(req, res) {
     const result = await db.execute(
       `INSERT INTO players (name, contact_number, batch, branch, position, base_price, image, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'REGISTERED')`,
-      [name.trim(), contact_number || '', batch, branch, position, (base_price !== undefined && base_price !== '') ? parseInt(base_price, 10) : 20, imagePath]
+      [name.trim(), contact_number || '', batch, branch, position, finalBasePrice, imagePath]
     );
 
     // Initialize player statistics entry
@@ -240,7 +250,8 @@ async function importExcel(req, res) {
     }
 
     const filePath = req.file.path;
-    const { players, errors } = await parseExcelFile(filePath);
+    const defaultBasePrice = await getNumericSetting('default_base_price', 20);
+    const { players, errors } = await parseExcelFile(filePath, defaultBasePrice);
 
     // Clean up temporary file
     fs.unlink(filePath, () => {});

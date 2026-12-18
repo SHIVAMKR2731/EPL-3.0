@@ -111,6 +111,8 @@ async function getHomeWidgets(req, res) {
     const totalPlayers = (await db.get('SELECT COUNT(*) as cnt FROM players')).cnt;
     const soldPlayers = (await db.get("SELECT COUNT(*) as cnt FROM players WHERE status = 'SOLD'")).cnt;
     const totalTeams = (await db.get('SELECT COUNT(*) as cnt FROM teams')).cnt;
+    const budgetSetting = await db.get("SELECT value_data FROM tournament_settings WHERE key_name = 'default_team_budget'");
+    const defaultTeamBudget = budgetSetting && parseInt(budgetSetting.value_data, 10) > 0 ? parseInt(budgetSetting.value_data, 10) : 2000;
 
     res.json({
       success: true,
@@ -122,7 +124,8 @@ async function getHomeWidgets(req, res) {
       summary: {
         total_players: totalPlayers,
         sold_players: soldPlayers,
-        total_teams: totalTeams
+        total_teams: totalTeams,
+        default_team_budget: defaultTeamBudget
       }
     });
   } catch (err) {

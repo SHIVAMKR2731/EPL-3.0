@@ -16,8 +16,8 @@ CREATE TABLE IF NOT EXISTS teams (
   logo VARCHAR(255) DEFAULT '/uploads/teams/default.png',
   captain_name VARCHAR(100) DEFAULT '',
   owner_name VARCHAR(100) DEFAULT '',
-  initial_budget INT DEFAULT 10000,
-  remaining_budget INT DEFAULT 10000,
+  initial_budget INT DEFAULT 2000,
+  remaining_budget INT DEFAULT 2000,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

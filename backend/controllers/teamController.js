@@ -83,7 +83,10 @@ async function createTeam(req, res) {
     }
 
     const logoPath = req.file ? `/uploads/teams/${req.file.filename}` : '/uploads/teams/default.png';
-    const budget = parseInt(initial_budget, 10) || 10000;
+    const budgetSetting = await db.get("SELECT value_data FROM tournament_settings WHERE key_name = 'default_team_budget'");
+    const defaultBudget = budgetSetting && parseInt(budgetSetting.value_data, 10) > 0 ? parseInt(budgetSetting.value_data, 10) : 2000;
+    const parsedBudget = parseInt(initial_budget, 10);
+    const budget = Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : defaultBudget;
 
     const result = await db.execute(
       `INSERT INTO teams (name, logo, captain_name, owner_name, initial_budget, remaining_budget)

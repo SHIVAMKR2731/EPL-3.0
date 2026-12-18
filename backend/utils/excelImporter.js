@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { normalizeImageUrl } = require('./imageUrl');
 
-async function parseExcelFile(filePath) {
+async function parseExcelFile(filePath, defaultBasePrice = 20) {
   const fileBuffer = fs.readFileSync(filePath);
   const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
   const sheetName = workbook.SheetNames[0];
@@ -93,7 +93,8 @@ async function parseExcelFile(filePath) {
       return;
     }
 
-    const basePrice = parseInt(basePriceStr, 10) || 500;
+    const parsedBasePrice = parseInt(basePriceStr, 10);
+    const basePrice = Number.isFinite(parsedBasePrice) && parsedBasePrice > 0 ? parsedBasePrice : defaultBasePrice;
     const validPositions = ['Forward', 'Midfielder', 'Defender', 'Goalkeeper'];
     let formattedPosition = 'Midfielder';
     if (position) {
