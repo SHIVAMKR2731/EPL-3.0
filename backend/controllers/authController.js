@@ -4,6 +4,16 @@ const db = require('../config/db');
 const { JWT_SECRET } = require('../middleware/auth');
 const { logAudit } = require('../utils/auditLogger');
 
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '30d';
+
+function signAdminToken(admin) {
+  return jwt.sign(
+    { id: admin.id, username: admin.username, name: admin.name, role: admin.role },
+    JWT_SECRET,
+    { expiresIn: JWT_EXPIRES_IN }
+  );
+}
+
 async function login(req, res) {
   try {
     const { username, password } = req.body;
@@ -22,11 +32,7 @@ async function login(req, res) {
       return res.status(401).json({ success: false, message: 'Invalid username or password' });
     }
 
-    const token = jwt.sign(
-      { id: admin.id, username: admin.username, name: admin.name, role: admin.role },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
+    const token = signAdminToken(admin);
 
     await logAudit(admin.username, 'ADMIN_LOGIN', 'Successful admin login');
 
@@ -47,6 +53,26 @@ async function login(req, res) {
   }
 }
 
+async function refreshToken(req, res) {
+  try {
+    const admin = await db.get('SELECT id, username, name, role FROM admins WHERE id = ?', [req.admin.id]);
+    if (!admin) {
+      return res.status(404).json({ success: false, message: 'Admin not found' });
+    }
+
+    const token = signAdminToken(admin);
+    res.json({
+      success: true,
+      message: 'Token refreshed',
+      token,
+      admin
+    });
+  } catch (err) {
+    console.error('Token refresh error:', err);
+    res.status(500).json({ success: false, message: 'Server error refreshing token' });
+  }
+}
+
 async function getMe(req, res) {
   try {
     const admin = await db.get('SELECT id, username, name, role FROM admins WHERE id = ?', [req.admin.id]);
@@ -61,5 +87,6 @@ async function getMe(req, res) {
 
 module.exports = {
   login,
+  refreshToken,
   getMe
 };

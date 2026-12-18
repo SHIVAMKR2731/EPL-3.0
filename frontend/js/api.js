@@ -1,11 +1,50 @@
-const API_BASE = window.location.origin;
+const API_BASE = window.location.protocol === 'file:'
+  ? 'http://localhost:5000'
+  : window.location.origin;
+
+function parseJwtPayload(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    return JSON.parse(atob(padded));
+  } catch (_) {
+    return null;
+  }
+}
+
+function isTokenExpired(token, bufferSeconds = 60) {
+  const payload = parseJwtPayload(token);
+  if (!payload) return true;
+  if (typeof payload.exp !== 'number') return false;
+  return payload.exp * 1000 <= Date.now() + bufferSeconds * 1000;
+}
+
+function clearAdminSession() {
+  localStorage.removeItem('epl3_admin_token');
+  localStorage.removeItem('epl3_admin_user');
+}
+
+function isProtectedAdminPage() {
+  const path = window.location.pathname;
+  return path.includes('/admin/') && !path.endsWith('/admin/login.html');
+}
 
 async function apiRequest(endpoint, method = 'GET', data = null, isFormData = false) {
   const headers = {};
   const token = localStorage.getItem('epl3_admin_token');
-  
+
   if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+    if (isTokenExpired(token)) {
+      clearAdminSession();
+      if (isProtectedAdminPage()) {
+        window.location.href = '/admin/login.html?expired=1';
+        throw new Error('Session expired. Please log in again.');
+      }
+    } else {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
   }
 
   if (data && !isFormData) {
@@ -23,10 +62,26 @@ async function apiRequest(endpoint, method = 'GET', data = null, isFormData = fa
 
   try {
     const response = await fetch(`${API_BASE}${endpoint}`, options);
-    const result = await response.json();
-    
+    const rawBody = await response.text();
+    let result = {};
+    if (rawBody) {
+      try {
+        result = JSON.parse(rawBody);
+      } catch (_) {
+        throw new Error(`Server returned an unexpected response (${response.status})`);
+      }
+    }
+
     if (!response.ok) {
-      throw new Error(result.message || 'API Request failed');
+      if ((response.status === 401 || response.status === 403) && !endpoint.startsWith('/api/auth/login')) {
+        clearAdminSession();
+        if (isProtectedAdminPage()) {
+          setTimeout(() => {
+            window.location.href = '/admin/login.html?expired=1';
+          }, 800);
+        }
+      }
+      throw new Error(result.message || `API Request failed (${response.status})`);
     }
     
     return result;

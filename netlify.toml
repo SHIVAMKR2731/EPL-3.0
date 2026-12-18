@@ -8,3 +8,15 @@
   from = "/api/*"
   to = "https://epl3-backend.onrender.com/api/:splat"
   status = 200
+
+# Proxy uploaded and default images stored on the Render backend
+[[redirects]]
+  from = "/uploads/*"
+  to = "https://epl3-backend.onrender.com/uploads/:splat"
+  status = 200
+
+# Proxy the Socket.IO client library from the Render backend
+[[redirects]]
+  from = "/socket.io/socket.io.js"
+  to = "https://epl3-backend.onrender.com/socket.io/socket.io.js"
+  status = 200

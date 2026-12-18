@@ -26,7 +26,7 @@ const io = new Server(server, {
     origin: '*',
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true
+    credentials: false
   },
   transports: ['websocket', 'polling'],
   allowEIO3: true,

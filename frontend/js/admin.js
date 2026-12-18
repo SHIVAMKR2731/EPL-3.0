@@ -4,12 +4,20 @@ document.addEventListener('DOMContentLoaded', () => {
   // If on login page, bind login handler
   const loginForm = document.getElementById('admin-login-form');
   if (loginForm) {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expired') === '1') {
+      clearAdminSession();
+      showToast('Session expired. Please log in to get a fresh token.', 'info');
+    }
     loginForm.addEventListener('submit', handleAdminLogin);
     return;
   }
 
   // Verify auth on admin pages
   if (!checkAdminAuth()) return;
+  if (typeof refreshAdminTokenIfNeeded === 'function') {
+    refreshAdminTokenIfNeeded();
+  }
 
   // Bind logout button
   const logoutBtn = document.getElementById('admin-logout-btn');
