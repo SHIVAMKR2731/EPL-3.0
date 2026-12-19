@@ -103,7 +103,7 @@
           <input type="file" id="backup-restore-file" accept=".json,application/json" style="display:none;" onchange="adminImportDatabaseBackup(this)">
         </div>
         <p style="font-size:0.78rem;color:var(--text-muted);margin-top:0.75rem;">
-          Tip: Always set <code>DATABASE_URL</code> (cloud MySQL like Aiven / TiDB Cloud) or <code>SQLITE_PATH</code> (Render Persistent Disk) in Render environment variables so live data survives redeploys forever.
+          Tip: Set <code>DATABASE_URL</code> (Supabase PostgreSQL <code>postgresql://...</code> or cloud MySQL) or <code>SQLITE_PATH</code> (Render Persistent Disk) in Render environment variables so live data survives redeploys forever.
         </p>
       </div>
 

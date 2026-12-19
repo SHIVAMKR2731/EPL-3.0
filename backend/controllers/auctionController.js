@@ -102,7 +102,7 @@ async function getAdminAuctionState(req, res) {
        ORDER BY p.id DESC`
     );
 
-    const unsoldPlayers = await db.query('SELECT * FROM players WHERE status = "UNSOLD" ORDER BY id ASC');
+    const unsoldPlayers = await db.query("SELECT * FROM players WHERE status = 'UNSOLD' ORDER BY id ASC");
     const teams = await db.query('SELECT * FROM teams ORDER BY id ASC');
 
     // Recent Bid History for current player

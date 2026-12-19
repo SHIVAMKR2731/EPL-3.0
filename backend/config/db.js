@@ -1,13 +1,67 @@
 const mysql = require('mysql2/promise');
+const { Pool: PgPool, types: pgTypes } = require('pg');
 const sqlite3 = require('sqlite3').verbose();
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 
-let dbDriver = null; // 'mysql' or 'sqlite'
+// Parse PostgreSQL INT8 / BIGINT (e.g. COUNT(*), timer_started_at) as JS numbers
+pgTypes.setTypeParser(20, (val) => (val === null ? null : parseInt(val, 10)));
+
+let dbDriver = null; // 'postgres', 'mysql', or 'sqlite'
 let pool = null;
+let pgPool = null;
 let sqliteDb = null;
 let activeSqlitePath = null;
+
+function isPostgresUrl(url) {
+  return typeof url === 'string' && /^postgres(ql)?:\/\//i.test(url.trim());
+}
+
+function buildPostgresConfig() {
+  const useSsl = process.env.DATABASE_SSL !== 'false';
+  const cfg = {
+    connectionString: process.env.DATABASE_URL,
+    max: 10,
+    idleTimeoutMillis: 30000
+  };
+  if (useSsl && !/localhost|127\.0\.0\.1/.test(String(process.env.DATABASE_URL || ''))) {
+    cfg.ssl = { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'true' };
+  }
+  return cfg;
+}
+
+function convertPlaceholdersToPg(sql) {
+  let index = 0;
+  let inSingleQuote = false;
+  let out = '';
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'") {
+      if (inSingleQuote && sql[i + 1] === "'") {
+        out += "''";
+        i++;
+        continue;
+      }
+      inSingleQuote = !inSingleQuote;
+      out += ch;
+    } else if (ch === '?' && !inSingleQuote) {
+      index++;
+      out += '$' + index;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function addReturningIdIfNeeded(sql) {
+  const trimmed = sql.trim().replace(/;$/, '');
+  if (!/^INSERT\s+/i.test(trimmed)) return trimmed;
+  if (/\bRETURNING\b/i.test(trimmed)) return trimmed;
+  if (/^INSERT\s+INTO\s+tournament_settings\b/i.test(trimmed)) return trimmed;
+  return `${trimmed} RETURNING id`;
+}
 
 function buildMySqlConfig() {
   const useSsl = process.env.DATABASE_SSL === 'true' || process.env.DATABASE_SSL === '1';
@@ -49,8 +103,33 @@ function buildMySqlConfig() {
 }
 
 async function initDatabase() {
-  const dbType = process.env.DATABASE_TYPE || (process.env.DATABASE_URL ? 'mysql' : 'auto');
-  
+  const rawDbUrl = process.env.DATABASE_URL || '';
+  let dbType = (process.env.DATABASE_TYPE || '').toLowerCase();
+  if (!dbType) {
+    if (isPostgresUrl(rawDbUrl)) dbType = 'postgres';
+    else if (rawDbUrl) dbType = 'mysql';
+    else dbType = 'auto';
+  }
+  if (dbType === 'postgresql') dbType = 'postgres';
+
+  if (dbType === 'postgres' || (dbType === 'auto' && isPostgresUrl(rawDbUrl))) {
+    try {
+      pgPool = new PgPool(buildPostgresConfig());
+      const client = await pgPool.connect();
+      client.release();
+      dbDriver = 'postgres';
+      console.log('✅ Connected to persistent PostgreSQL (Supabase) Database successfully.');
+      await setupTables();
+      return;
+    } catch (err) {
+      if (dbType === 'postgres') {
+        console.error('❌ Failed to connect to PostgreSQL:', err.message);
+        throw err;
+      }
+      console.log('⚠️ PostgreSQL connection failed. Falling back to next available driver.');
+    }
+  }
+
   if (dbType === 'mysql' || dbType === 'auto') {
     try {
       pool = mysql.createPool(buildMySqlConfig());
@@ -120,6 +199,47 @@ async function initDatabase() {
 }
 
 async function setupTables() {
+  if (dbDriver === 'postgres') {
+    const schemaPath = path.join(__dirname, '../../database/schema.postgres.sql');
+    if (fs.existsSync(schemaPath)) {
+      const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+      await pgPool.query(schemaSql);
+    }
+
+    const adminRes = await pgPool.query('SELECT id FROM admins WHERE username = $1', ['admin']);
+    if (adminRes.rows.length === 0) {
+      const hash = await bcrypt.hash('admin123', 10);
+      await pgPool.query(
+        'INSERT INTO admins (username, password_hash, name, role) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING',
+        ['admin', hash, 'EPL League Administrator', 'superadmin']
+      );
+    }
+
+    await pgPool.query(
+      "INSERT INTO auctions (id, current_player_id, status, current_bid, current_team_id, timer_seconds) VALUES (1, NULL, 'IDLE', 0, NULL, 30) ON CONFLICT (id) DO NOTHING"
+    );
+
+    const defaultSettings = [
+      ['tournament_name', 'EPL 3.0 College Football League'],
+      ['tournament_dates', 'August 10 - August 25, 2026'],
+      ['default_base_price', '20'],
+      ['default_team_budget', '2000'],
+      ['win_points', '3'],
+      ['draw_points', '1'],
+      ['loss_points', '0'],
+      ['match_duration', '90'],
+      ['half_duration', '45'],
+      ['venue', 'College Main Ground']
+    ];
+    for (const [k, v] of defaultSettings) {
+      await pgPool.query(
+        'INSERT INTO tournament_settings (key_name, value_data) VALUES ($1, $2) ON CONFLICT (key_name) DO NOTHING',
+        [k, v]
+      );
+    }
+    return;
+  }
+
   if (dbDriver === 'mysql') {
     const schemaPath = path.join(__dirname, '../../database/schema.sql');
     if (fs.existsSync(schemaPath)) {
@@ -376,19 +496,24 @@ async function setupTables() {
 
 // Universal Query Interface
 async function query(sql, params = []) {
-  if (dbDriver === 'mysql') {
+  if (dbDriver === 'postgres') {
+    const pgSql = convertPlaceholdersToPg(sql);
+    const result = await pgPool.query(pgSql, params);
+    return result.rows;
+  } else if (dbDriver === 'mysql') {
     const [rows] = await pool.query(sql, params);
     return rows;
   } else {
-    // Standardize syntax differences between MySQL and SQLite
-    let formattedSql = sql;
-    // Replace MySQL ON DUPLICATE KEY UPDATE or AUTO_INCREMENT if any
-    return await sqliteDb.allAsync(formattedSql, params);
+    return await sqliteDb.allAsync(sql, params);
   }
 }
 
 async function get(sql, params = []) {
-  if (dbDriver === 'mysql') {
+  if (dbDriver === 'postgres') {
+    const pgSql = convertPlaceholdersToPg(sql);
+    const result = await pgPool.query(pgSql, params);
+    return result.rows[0] || null;
+  } else if (dbDriver === 'mysql') {
     const [rows] = await pool.query(sql, params);
     return rows[0] || null;
   } else {
@@ -397,7 +522,12 @@ async function get(sql, params = []) {
 }
 
 async function execute(sql, params = []) {
-  if (dbDriver === 'mysql') {
+  if (dbDriver === 'postgres') {
+    const pgSql = convertPlaceholdersToPg(addReturningIdIfNeeded(sql));
+    const result = await pgPool.query(pgSql, params);
+    const insertId = result.rows && result.rows[0] && result.rows[0].id !== undefined ? result.rows[0].id : null;
+    return { insertId, affectedRows: result.rowCount };
+  } else if (dbDriver === 'mysql') {
     const [result] = await pool.query(sql, params);
     return { insertId: result.insertId, affectedRows: result.affectedRows };
   } else {
@@ -406,6 +536,14 @@ async function execute(sql, params = []) {
 }
 
 function getDbInfo() {
+  if (dbDriver === 'postgres') {
+    return {
+      driver: 'postgres',
+      persistent: true,
+      label: 'Persistent Supabase (PostgreSQL) Database',
+      location: 'External PostgreSQL (DATABASE_URL)'
+    };
+  }
   if (dbDriver === 'mysql') {
     return {
       driver: 'mysql',
