@@ -7,27 +7,58 @@ const bcrypt = require('bcryptjs');
 let dbDriver = null; // 'mysql' or 'sqlite'
 let pool = null;
 let sqliteDb = null;
+let activeSqlitePath = null;
+
+function buildMySqlConfig() {
+  const useSsl = process.env.DATABASE_SSL === 'true' || process.env.DATABASE_SSL === '1';
+  const sslConfig = useSsl ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'true' } : undefined;
+
+  if (process.env.DATABASE_URL) {
+    const parsed = new URL(process.env.DATABASE_URL);
+    const cfg = {
+      host: parsed.hostname,
+      port: parsed.port ? parseInt(parsed.port, 10) : 3306,
+      user: decodeURIComponent(parsed.username || ''),
+      password: decodeURIComponent(parsed.password || ''),
+      database: parsed.pathname.replace(/^\//, ''),
+      waitForConnections: true,
+      connectionLimit: 10,
+      queueLimit: 0,
+      multipleStatements: true
+    };
+    const sslMode = parsed.searchParams.get('ssl-mode') || parsed.searchParams.get('ssl');
+    if (sslConfig || (sslMode && sslMode.toUpperCase() !== 'DISABLED' && sslMode !== 'false')) {
+      cfg.ssl = sslConfig || { rejectUnauthorized: false };
+    }
+    return cfg;
+  }
+
+  const cfg = {
+    host: process.env.DATABASE_HOST || 'localhost',
+    port: process.env.DATABASE_PORT ? parseInt(process.env.DATABASE_PORT, 10) : 3306,
+    user: process.env.DATABASE_USER || 'root',
+    password: process.env.DATABASE_PASSWORD || '',
+    database: process.env.DATABASE_NAME || 'epl3_db',
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    multipleStatements: true
+  };
+  if (sslConfig) cfg.ssl = sslConfig;
+  return cfg;
+}
 
 async function initDatabase() {
-  const dbType = process.env.DATABASE_TYPE || 'auto';
+  const dbType = process.env.DATABASE_TYPE || (process.env.DATABASE_URL ? 'mysql' : 'auto');
   
   if (dbType === 'mysql' || dbType === 'auto') {
     try {
-      pool = mysql.createPool({
-        host: process.env.DATABASE_HOST || 'localhost',
-        user: process.env.DATABASE_USER || 'root',
-        password: process.env.DATABASE_PASSWORD || '',
-        database: process.env.DATABASE_NAME || 'epl3_db',
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0,
-        multipleStatements: true
-      });
+      pool = mysql.createPool(buildMySqlConfig());
       // Test connection
       const conn = await pool.getConnection();
       conn.release();
       dbDriver = 'mysql';
-      console.log('✅ Connected to MySQL Database successfully.');
+      console.log('✅ Connected to persistent MySQL Database successfully.');
       await setupTables();
       return;
     } catch (err) {
@@ -39,9 +70,11 @@ async function initDatabase() {
     }
   }
 
-  // SQLite Fallback setup
+  // SQLite Fallback setup (set SQLITE_PATH to a persistent disk mount on Render)
   dbDriver = 'sqlite';
-  const dbPath = path.join(__dirname, '../../database/epl3.sqlite');
+  const defaultDbPath = path.join(__dirname, '../../database/epl3.sqlite');
+  const dbPath = process.env.SQLITE_PATH ? path.resolve(process.env.SQLITE_PATH) : defaultDbPath;
+  activeSqlitePath = dbPath;
   const dbDir = path.dirname(dbPath);
   if (!fs.existsSync(dbDir)) {
     fs.mkdirSync(dbDir, { recursive: true });
@@ -372,10 +405,29 @@ async function execute(sql, params = []) {
   }
 }
 
+function getDbInfo() {
+  if (dbDriver === 'mysql') {
+    return {
+      driver: 'mysql',
+      persistent: true,
+      label: 'Persistent MySQL Database',
+      location: process.env.DATABASE_URL ? 'External MySQL (DATABASE_URL)' : (process.env.DATABASE_HOST || 'localhost')
+    };
+  }
+  const hasCustomPath = Boolean(process.env.SQLITE_PATH);
+  return {
+    driver: 'sqlite',
+    persistent: hasCustomPath,
+    label: hasCustomPath ? 'SQLite (Persistent Disk Path)' : 'Embedded SQLite (Local / Ephemeral)',
+    location: hasCustomPath ? activeSqlitePath : 'database/epl3.sqlite'
+  };
+}
+
 module.exports = {
   initDatabase,
   query,
   get,
   execute,
-  getDriver: () => dbDriver
+  getDriver: () => dbDriver,
+  getDbInfo
 };

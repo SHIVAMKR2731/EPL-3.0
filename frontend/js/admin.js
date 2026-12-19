@@ -535,8 +535,77 @@ async function loadAdminSettings() {
       if (s.loss_points && document.getElementById('setting-loss-points')) document.getElementById('setting-loss-points').value = s.loss_points;
       if (s.venue && document.getElementById('setting-venue')) document.getElementById('setting-venue').value = s.venue;
     }
+    loadAdminDbStatus();
   } catch (err) {
     console.error('Error loading tournament settings:', err);
+  }
+}
+
+async function loadAdminDbStatus() {
+  const box = document.getElementById('admin-db-status-box');
+  if (!box) return;
+  try {
+    const res = await apiRequest('/api/settings/admin/db-status');
+    if (!res.success || !res.database) return;
+    const dbInfo = res.database;
+    const c = res.counts || {};
+    const statusColor = dbInfo.persistent ? 'var(--primary-green)' : 'var(--gold-accent)';
+    const statusIcon = dbInfo.persistent ? '✅' : '⚠️';
+    box.innerHTML = `
+      <div style="font-weight:800;color:${statusColor};margin-bottom:0.35rem;">${statusIcon} ${dbInfo.label}</div>
+      <div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.45rem;">Driver: <strong>${dbInfo.driver.toUpperCase()}</strong> | Location: <strong>${dbInfo.location}</strong></div>
+      <div style="font-size:0.8rem;color:var(--text-main);">
+        Teams: <strong>${c.teams || 0}</strong> · Players: <strong>${c.players || 0}</strong> · Matches: <strong>${c.matches || 0}</strong> · Events: <strong>${c.match_events || 0}</strong> · Lineups: <strong>${c.match_lineups || 0}</strong>
+      </div>
+      ${dbInfo.persistent ? '' : '<div style="font-size:0.78rem;color:var(--crimson-accent);margin-top:0.45rem;">Warning: On Render without DATABASE_URL or SQLITE_PATH on a Persistent Disk, redeploys will reset SQLite data.</div>'}
+    `;
+  } catch (err) {
+    box.textContent = 'Could not load database status.';
+  }
+}
+
+async function adminExportDatabaseBackup() {
+  try {
+    const token = getAdminToken();
+    const response = await fetch(`${API_BASE}/api/settings/admin/export-backup`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!response.ok) throw new Error(`Export failed (${response.status})`);
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `epl3-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Database backup downloaded successfully!', 'success');
+  } catch (err) {
+    showToast(err.message || 'Failed to export backup', 'error');
+  }
+}
+
+async function adminImportDatabaseBackup(inputEl) {
+  if (!inputEl || !inputEl.files || inputEl.files.length === 0) return;
+  const file = inputEl.files[0];
+  if (!confirm(`Restore database from "${file.name}"? This will replace current teams, players, matches, lineups, and events.`)) {
+    inputEl.value = '';
+    return;
+  }
+
+  try {
+    const text = await file.text();
+    const payload = JSON.parse(text);
+    const res = await apiRequest('/api/settings/admin/import-backup', 'POST', payload);
+    if (res.success) {
+      showToast(res.message, 'success');
+      loadAdminSettings();
+    }
+  } catch (err) {
+    showToast('Invalid backup JSON file: ' + (err.message || ''), 'error');
+  } finally {
+    inputEl.value = '';
   }
 }
 
